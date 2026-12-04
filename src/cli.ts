@@ -35,7 +35,9 @@ Commands (per provider):
                           run <profile> --resume <id> also continues a conversation
                           started in another profile (it is copied in first)
   env <profile>           Print the export line:  eval "$(claudecodex claude env work)"
-  profile-login <profile> Sign a profile in (or switch its account)
+  profile-login <profile> [--email <addr>] [--force]
+                          Sign a profile in (or switch its account); skipped when it is
+                          already on the right account, unless --force
   profiles                List isolated profiles and whether each has a stored login
   best                    Switch to the session with the most remaining quota
   rename <old> <new>      Rename a session
@@ -130,9 +132,9 @@ async function runProviderCommand(engine: Engine, cmd: string | undefined, args:
       break;
     }
     case "profile-login": {
-      if (!args[0]) die(`Usage: claudecodex ${p.id} profile-login <profile>`);
+      if (!args[0]) die(`Usage: claudecodex ${p.id} profile-login <profile> [--email <address>] [--force]`);
       try {
-        process.exitCode = await loginProfile(p.id, args[0]);
+        process.exitCode = await loginProfile(p.id, args[0], args.slice(1));
       } catch (e) { die((e as Error).message); }
       break;
     }

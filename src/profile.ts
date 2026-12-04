@@ -244,11 +244,49 @@ function lastClaudeSession(providerId: string, name: string, since: number): str
   }
 }
 
-/** Sign the profile in (or change its account) with the CLI's own login. */
-export async function loginProfile(providerId: string, name: string): Promise<number> {
+/** The email of the saved session with this name, if there is one. */
+function savedSessionEmail(providerId: string, name: string): string | null {
+  return readJson(registryFile(providerStateDir(providerId)))?.sessions?.[name]?.email ?? null;
+}
+
+/**
+ * Sign the profile in (or change its account) with the CLI's own login.
+ * The browser approves with whichever account it is already signed in to, so
+ * for Claude the saved session's email (or `--email <addr>`) is passed as a
+ * login hint, and the result is checked afterwards.
+ */
+export async function loginProfile(providerId: string, name: string, extraArgs: string[] = []): Promise<number> {
   const s = spec(providerId);
   prepareProfile(providerId, name);
-  return runChild(s.command, s.loginArgs, profileEnv(providerId, name));
+  const force = extraArgs.includes("--force");
+  extraArgs = extraArgs.filter((a) => a !== "--force");
+  const emailFlag = extraArgs.findIndex((a) => a === "--email");
+  const wanted =
+    (emailFlag >= 0 ? extraArgs[emailFlag + 1] : extraArgs.find((a) => a.startsWith("--email="))?.slice(8)) ??
+    savedSessionEmail(providerId, name);
+  if (!force && profileStatus(providerId, name).loggedIn) {
+    const current = profileEmail(providerId, name);
+    // Already on the right account (or no account to compare against): nothing to do.
+    if (!wanted || !current || current.toLowerCase() === wanted.toLowerCase()) {
+      console.error(
+        `Profile "${name}" is already signed in${current ? ` as ${current}` : ""} — no browser needed.\n` +
+          `  To sign in again anyway: claudecodex ${providerId} profile-login ${name} --force`,
+      );
+      return 0;
+    }
+    console.error(`Profile "${name}" is signed in as ${current}; switching it to ${wanted}.`);
+  }
+  const args = [...s.loginArgs, ...extraArgs];
+  if (providerId === "claude" && !args.some((a) => a === "--email" || a.startsWith("--email="))) {
+    const hint = savedSessionEmail(providerId, name);
+    if (hint) {
+      args.push("--email", hint);
+      console.error(`Signing in as ${hint} (from saved session "${name}"). If the browser picks another account, sign out of it there first.`);
+    }
+  }
+  const code = await runChild(s.command, args, profileEnv(providerId, name));
+  if (code === 0) warnAccountMismatch(providerId, name);
+  return code;
 }
 
 /**
@@ -302,7 +340,7 @@ function adoptClaudeSession(providerId: string, name: string, args: string[]): {
  */
 function warnAccountMismatch(providerId: string, name: string): void {
   const actual = profileEmail(providerId, name);
-  const saved = readJson(registryFile(providerStateDir(providerId)))?.sessions?.[name]?.email as string | undefined;
+  const saved = savedSessionEmail(providerId, name);
   if (!actual || !saved || actual.toLowerCase() === saved.toLowerCase()) return;
   console.error(
     `\x1b[1;33m! Profile "${name}" is signed in as ${actual}, but your saved session "${name}" is ${saved}.\x1b[0m\n` +
