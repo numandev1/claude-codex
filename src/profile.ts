@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { CODEX_HOME, providerStateDir } from "./paths.js";
+import { CODEX_HOME, providerStateDir, registryFile } from "./paths.js";
 import { describeAuth } from "./auth.js";
 
 /**
@@ -295,6 +295,22 @@ function adoptClaudeSession(providerId: string, name: string, args: string[]): {
   return null;
 }
 
+/**
+ * A profile is signed in with whatever account the browser was on during its
+ * login, so `run awais` can quietly be someone else. When a saved session of
+ * the same name records a different email, say so before launching.
+ */
+function warnAccountMismatch(providerId: string, name: string): void {
+  const actual = profileEmail(providerId, name);
+  const saved = readJson(registryFile(providerStateDir(providerId)))?.sessions?.[name]?.email as string | undefined;
+  if (!actual || !saved || actual.toLowerCase() === saved.toLowerCase()) return;
+  console.error(
+    `\x1b[1;33m! Profile "${name}" is signed in as ${actual}, but your saved session "${name}" is ${saved}.\x1b[0m\n` +
+      `  To switch this profile's account, sign in to ${saved} in your browser, then run:\n` +
+      `    claudecodex ${providerId} profile-login ${name}`,
+  );
+}
+
 /** Launch the CLI inside the profile, signing in first only if it has no login. */
 export async function runProfile(providerId: string, name: string, args: string[]): Promise<number> {
   const s = spec(providerId);
@@ -304,6 +320,7 @@ export async function runProfile(providerId: string, name: string, args: string[
     const code = await loginProfile(providerId, name);
     if (code !== 0) return code;
   }
+  warnAccountMismatch(providerId, name);
   const adopted = adoptClaudeSession(providerId, name, args);
   if (adopted) console.error(`Copied conversation ${adopted.id} from ${adopted.from} into profile "${name}".`);
   const done = announce(providerId, name);

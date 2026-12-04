@@ -400,7 +400,10 @@ export class Engine {
   }
 
   incognitoProfileDir(name: string): string {
-    return path.join(this.provider.stateDir, "profiles", name);
+    // Not "profiles": that folder holds the isolated profiles of `run`, which
+    // own their login. Seeding a saved session there would silently replace a
+    // same-named profile's account (or leave it on the wrong one).
+    return path.join(this.provider.stateDir, "incognito", name);
   }
 
   /**
